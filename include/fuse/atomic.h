@@ -28,7 +28,7 @@ void validate(transaction_descriptor* descriptor) {
   for (int i=0; i < log.size(); i++) {
     if (!is_validating_stamped(descriptor->time_stamp.load())) return;
     auto [location, expected] = log[i];
-    if (!validate_pointer(location, expected, ts)) {
+    if (!validate_pointer(location, expected, ts, descriptor)) {
       passed = false; break;}
   }
   descriptor->atomic_set_stamp(vts, passed ? ts : failed);

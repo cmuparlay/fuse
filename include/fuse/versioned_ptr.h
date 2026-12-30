@@ -57,7 +57,7 @@ namespace tlf_internal {
       }
       
       // if not then get the value and add to validate log if in a lock
-      versioned* ptr = get_value(v.load_ni(), false, start_stamp);
+      versioned* ptr = get_value(v.load_ni(), nullptr, start_stamp);
       if (in_lock > 0) 
 	current_transaction->validate_ptr_log.add(std::tuple(&v, ptr));
 
@@ -81,7 +81,7 @@ namespace tlf_internal {
     // eventually move to private
     V* read_snapshot() {
       TS ls = local_stamp;
-      versioned* ptr = get_value(v.read(), false, ls);
+      versioned* ptr = get_value(v.read(), nullptr, ls);
       versioned* ptr_ = strip_indirect(ptr);
 
       // chase down version chain
@@ -113,7 +113,7 @@ namespace tlf_internal {
 
     void validate() {
       if (current_transaction != nullptr) {
-        versioned* ptr = get_value(v.load_ni(), false, local_stamp);
+        versioned* ptr = get_value(v.load_ni(), nullptr, local_stamp);
         if (ptr != nullptr && strip_indirect(ptr)->get_stamp() > start_stamp)
           abort_if_update = true;
         else current_transaction->validate_ptr_log.add(std::tuple(&v, ptr));
@@ -123,7 +123,7 @@ namespace tlf_internal {
     void store(V* ptr) {
       if (in_constructor) init(ptr);
       else if (current_transaction != nullptr) {
-	current_transaction->add_to_write_log(v, get_value(v.load_ni(), false, local_stamp), ptr);
+	current_transaction->add_to_write_log(v, get_value(v.load_ni(), nullptr, local_stamp), ptr);
       } else { // not in a transaction
 	nontransactional_store(&v, ptr);
       }

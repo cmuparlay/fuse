@@ -284,12 +284,14 @@ namespace tlf_internal {
   // If a descriptor is installed then need to resolve whether to
   // return the new value (if succeded) or old value (if not yet in
   // validation stage or if failed).
+  // If called while validating a transaction then self is the descriptor of
+  // that transaction, which is not necessarily owned by the current thread
+  // since it could be helping.  Otherwise self is nullptr.
   template <typename T>
   T resolve_descriptor(transaction_descriptor* descriptor, T old_v, T new_v,
-                       bool validating, TS start_stamp) {
-    if ((size_t) descriptor->owner == flck::internal::get_current_id()) {
+                       transaction_descriptor* self, TS start_stamp) {
+    if (descriptor == self) {
       //assert(is_helping() || descriptor->round == transaction_round);
-      assert(validating); // self descriptor should not be installed if not validating
       return old_v; // if validating then should check against old value
     }
     TS desc_ts = descriptor->time_stamp.load();
@@ -297,8 +299,8 @@ namespace tlf_internal {
     if (start_stamp >= 0 && is_validating_stamped(desc_ts) &&
         start_stamp < get_validating_timestamp(desc_ts))
       return old_v;
-    if (validating && is_validating_stamped(desc_ts) &&
-        (size_t) descriptor->owner < flck::internal::get_current_id()) { 
+    if (self != nullptr && is_validating_stamped(desc_ts) &&
+        descriptor->owner < self->owner) { 
       // kill other if they have lower id. prevents validate cycle
       for (volatile int i=0; i < 75; i++);
       descriptor->atomic_set_stamp(desc_ts, failed);
@@ -323,7 +325,7 @@ namespace tlf_internal {
     return (descriptor == nullptr && ptr->get_stamp() <= start_stamp);
   }
 
-  versioned* get_value(versioned* tagged_ptr, bool validating = false, TS start_stamp = tbd) {
+  versioned* get_value(versioned* tagged_ptr, transaction_descriptor* self = nullptr, TS start_stamp = tbd) {
     if (tagged_ptr == nullptr) return nullptr;
     versioned* ptr = strip_indirect(tagged_ptr);
     auto [descriptor, stamp] = ptr->get_descriptor_and_stamp();
@@ -334,11 +336,12 @@ namespace tlf_internal {
       return tagged_ptr; }
     // a transaction descriptor is installed, need to resolve the state
     return resolve_descriptor(descriptor, ptr->get_next_version(),
-                              tagged_ptr, validating, start_stamp);
+                              tagged_ptr, self, start_stamp);
   }
 
-  bool validate_pointer(flck::atomic<versioned*>* location, versioned* expected, TS start_stamp) {
-    versioned* ptr = get_value(location->load(), true, start_stamp);
+  bool validate_pointer(flck::atomic<versioned*>* location, versioned* expected, TS start_stamp,
+                        transaction_descriptor* self) {
+    versioned* ptr = get_value(location->load(), self, start_stamp);
     // second condition is to deal with shortcutting
     return (ptr == expected || (is_indirect(expected) &&
                                 ptr == ((ver_link*) strip_indirect(expected))->value));
